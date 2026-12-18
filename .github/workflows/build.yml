@@ -53,6 +53,9 @@ jobs:
           git submodule status --recursive | grep -E '^[-+]' && exit 1 || true
           cat versions.json; df -h /
 
+      - name: Apply Pulsgram changes
+        run: python3 kit/scripts/apply.py tg
+
       - name: Build configuration
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
