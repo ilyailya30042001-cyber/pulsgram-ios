@@ -60,15 +60,18 @@ jobs:
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           # without the secrets the app compiles but cannot log in: fine for the first check
           python3 - <<'PY'
           import json, os
+          sim = os.environ["CONFIGURATION"].startswith(("debug_sim", "release_sim"))
           cfg = {
-              "bundle_id": os.environ["BUNDLE_ID"],
+              # simulator check builds are signed with upstream's fake profiles, which exist only for their ids
+              "bundle_id": "ph.telegra.Telegraph" if sim else os.environ["BUNDLE_ID"],
               "api_id": os.environ.get("TG_API_ID") or "0",
               "api_hash": os.environ.get("TG_API_HASH") or "0" * 32,
-              "team_id": os.environ.get("APPLE_TEAM_ID") or "ABCDEFGHIJ",
+              "team_id": "C67CF9S4VU" if sim else os.environ["APPLE_TEAM_ID"],
               "is_internal_build": "false", "is_appstore_build": "false", "appstore_id": "0",
               "app_specific_url_scheme": os.environ["URL_SCHEME"], "premium_iap_product_id": "",
               "enable_siri": False, "enable_icloud": False,
