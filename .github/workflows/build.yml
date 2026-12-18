@@ -1,0 +1,111 @@
+name: Build iOS
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: 'debug_sim_arm64 (проверка сборки) или release_arm64 (для iPhone, нужна подпись)'
+        default: debug_sim_arm64
+
+concurrency:
+  group: build-ios
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env:
+      CONFIGURATION: ${{ github.event.inputs.configuration || 'debug_sim_arm64' }}
+      BAZEL_CACHE: ${{ github.workspace }}/../bazel-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: kit
+
+      - name: Machine info
+        run: |
+          sw_vers; xcodebuild -version; sysctl -n hw.ncpu hw.memsize; df -h /
+          set -a; source kit/config.env; set +a
+          for v in BUNDLE_ID URL_SCHEME UPSTREAM_REPO UPSTREAM_COMMIT; do echo "$v=${!v}" >> "$GITHUB_ENV"; done
+
+      - name: Free disk space
+        run: |
+          # big preinstalled toolchains the build does not use
+          sudo rm -rf /Users/runner/Library/Android /usr/local/share/dotnet /Users/runner/.dotnet \
+            /Users/runner/hostedtoolcache/CodeQL || true
+          for x in /Applications/Xcode_*.app; do
+            [ "$(readlink -f "$x")" = "$(readlink -f /Applications/Xcode.app)" ] || sudo rm -rf "$x"
+          done
+          xcrun simctl delete unavailable || true
+          df -h /
+
+      - name: Fetch Telegram-iOS sources
+        run: |
+          git init -q tg && cd tg
+          git remote add origin "$UPSTREAM_REPO"
+          git fetch -q --depth 1 origin "$UPSTREAM_COMMIT" && git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1 -j8 \
+            || git submodule update --init --recursive -j8
+          git submodule status --recursive | grep -E '^[-+]' && exit 1 || true
+          cat versions.json; df -h /
+
+      - name: Build configuration
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          # without the secrets the app compiles but cannot log in: fine for the first check
+          python3 - <<'PY'
+          import json, os
+          cfg = {
+              "bundle_id": os.environ["BUNDLE_ID"],
+              "api_id": os.environ.get("TG_API_ID") or "0",
+              "api_hash": os.environ.get("TG_API_HASH") or "0" * 32,
+              "team_id": os.environ.get("APPLE_TEAM_ID") or "ABCDEFGHIJ",
+              "is_internal_build": "false", "is_appstore_build": "false", "appstore_id": "0",
+              "app_specific_url_scheme": os.environ["URL_SCHEME"], "premium_iap_product_id": "",
+              "enable_siri": False, "enable_icloud": False,
+          }
+          json.dump(cfg, open(os.path.expanduser("~/ios-configuration.json"), "w"), indent=1)
+          PY
+
+      - name: Build
+        working-directory: tg
+        run: |
+          set -o pipefail
+          python3 build-system/Make/Make.py --cacheDir="$BAZEL_CACHE" build \
+            --configurationPath="$HOME/ios-configuration.json" \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --buildNumber=${{ github.run_number }} --configuration="$CONFIGURATION" 2>&1 | tee ../build.log
+
+      - name: Report errors
+        if: failure()
+        run: |
+          df -h /
+          # annotations are readable without logging in, so the failing lines show up in the run summary
+          grep -nE "error:|ERROR:|FAILED|No space left" build.log | head -40 | while IFS= read -r l; do
+            echo "::error::${l:0:900}"; done || true
+          tail -c 60000 build.log > build-tail.log || true
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            build.log
+            build-tail.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload app
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pulsgram-${{ env.CONFIGURATION }}
+          path: tg/bazel-bin/Telegram/Telegram.ipa
+          retention-days: 7
