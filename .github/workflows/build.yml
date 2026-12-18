@@ -43,6 +43,15 @@ jobs:
           xcrun simctl delete unavailable || true
           df -h /
 
+      - name: Restore build cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BAZEL_CACHE }}
+          key: bazel-${{ env.CONFIGURATION }}-${{ hashFiles('kit/config.env') }}-${{ github.sha }}
+          restore-keys: |
+            bazel-${{ env.CONFIGURATION }}-${{ hashFiles('kit/config.env') }}-
+            bazel-${{ env.CONFIGURATION }}-
+
       - name: Fetch Telegram-iOS sources
         run: |
           git init -q tg && cd tg
@@ -99,6 +108,18 @@ jobs:
             --configurationPath="$HOME/ios-configuration.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
             --buildNumber=${{ github.run_number }} --configuration="$CONFIGURATION" 2>&1 | tee ../build.log
+
+      - name: Check the app
+        run: |
+          rm -rf /tmp/ipa && mkdir /tmp/ipa && unzip -q tg/bazel-bin/Telegram/Telegram.ipa -d /tmp/ipa
+          APP=$(ls -d /tmp/ipa/Payload/*.app)
+          name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist")
+          echo "Display name: $name"; [ "$name" = "Пульсграм" ]
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundleAlternateIcons" "$APP/Info.plist" | grep -E "^    [A-Za-z]+ = Dict" | tee /tmp/alt.txt
+          for n in PulsDefault PulsNothing PulsNothingLight PulsRed PulsGraphite PulsSunset; do grep -q "$n" /tmp/alt.txt; done
+          ! grep -qE "Premium|BlueIcon|New1" /tmp/alt.txt
+          ls "$APP" | grep -c "^Puls.*\.png$"
+          du -sh "${{ env.BAZEL_CACHE }}" || true
 
       - name: Report errors
         if: failure()
