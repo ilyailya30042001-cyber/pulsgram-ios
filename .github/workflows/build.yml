@@ -22,11 +22,11 @@ jobs:
     timeout-minutes: 360
     env:
       CONFIGURATION: ${{ github.event.inputs.configuration || 'debug_sim_arm64' }}
-      BAZEL_CACHE: ${{ github.workspace }}/../bazel-cache
-      SIGN_DIR: ${{ github.workspace }}/../signing
+      BAZEL_CACHE: /Users/runner/bazel-cache
+      SIGN_DIR: /Users/runner/pulsgram-signing
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_PATH: ${{ github.workspace }}/../signing-key/AuthKey.p8
+      ASC_KEY_PATH: /Users/runner/pulsgram-asc/AuthKey.p8
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
