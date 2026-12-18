@@ -56,6 +56,18 @@ jobs:
       - name: Apply Pulsgram changes
         run: python3 kit/scripts/apply.py tg
 
+      - name: No provisioning profiles for simulator builds
+        if: startsWith(env.CONFIGURATION, 'debug_sim') || startsWith(env.CONFIGURATION, 'release_sim')
+        run: |
+          # upstream's fake profiles have expired; a simulator build needs no signing at all
+          python3 - <<'PY'
+          p = "tg/Telegram/BUILD"
+          s = open(p).read()
+          old = 'name = "disableProvisioningProfiles",\n    build_setting_default = False,'
+          assert s.count(old) == 1
+          open(p, "w").write(s.replace(old, old.replace("False", "True")))
+          PY
+
       - name: Build configuration
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
